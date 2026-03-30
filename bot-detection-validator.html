@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bot Detection Validator</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=Outfit:wght@300;400;600;700&display=swap');
+
+  :root {
+    --bg: #0a0c10;
+    --surface: #12151c;
+    --surface2: #1a1e28;
+    --border: #2a2f3d;
+    --text: #e4e8f1;
+    --text-dim: #7a8299;
+    --pass: #2dd4a0;
+    --pass-bg: rgba(45, 212, 160, 0.08);
+    --fail: #f04a5e;
+    --fail-bg: rgba(240, 74, 94, 0.08);
+    --warn: #f0a04a;
+    --warn-bg: rgba(240, 160, 74, 0.08);
+    --info: #4a9ef0;
+    --info-bg: rgba(74, 158, 240, 0.08);
+    --accent: #6c5ce7;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Outfit', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  .noise {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: 0.03;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  .container {
+    position: relative; z-index: 1;
+    max-width: 1100px; margin: 0 auto; padding: 40px 24px;
+  }
+
+  header {
+    margin-bottom: 48px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 32px;
+  }
+
+  h1 {
+    font-size: 28px; font-weight: 700; letter-spacing: -0.5px;
+    background: linear-gradient(135deg, var(--text), var(--accent));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    margin-bottom: 8px;
+  }
+
+  .subtitle { color: var(--text-dim); font-size: 14px; font-weight: 300; }
+
+  .summary-bar {
+    display: flex; gap: 16px; flex-wrap: wrap;
+    margin-bottom: 40px;
+  }
+
+  .summary-chip {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 18px; border-radius: 10px;
+    font-family: 'JetBrains Mono', monospace; font-size: 13px; font-weight: 500;
+    border: 1px solid;
+  }
+
+  .summary-chip.pass { background: var(--pass-bg); border-color: rgba(45,212,160,0.2); color: var(--pass); }
+  .summary-chip.fail { background: var(--fail-bg); border-color: rgba(240,74,94,0.2); color: var(--fail); }
+  .summary-chip.warn { background: var(--warn-bg); border-color: rgba(240,160,74,0.2); color: var(--warn); }
+
+  .summary-chip .count { font-size: 22px; font-weight: 700; }
+
+  .category {
+    margin-bottom: 32px;
+  }
+
+  .category-header {
+    display: flex; align-items: center; gap: 10px;
+    margin-bottom: 12px; padding: 0 4px;
+  }
+
+  .category-num {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px; font-weight: 600; color: var(--accent);
+    background: rgba(108,92,231,0.12); padding: 3px 8px; border-radius: 4px;
+  }
+
+  .category-title { font-size: 16px; font-weight: 600; }
+
+  .tests-grid {
+    display: flex; flex-direction: column; gap: 2px;
+    background: var(--border); border-radius: 12px; overflow: hidden;
+    border: 1px solid var(--border);
+  }
+
+  .test-row {
+    display: grid; grid-template-columns: 36px 1fr 1fr 72px; gap: 0;
+    align-items: center; background: var(--surface); padding: 12px 16px;
+    min-height: 48px;
+  }
+
+  .test-row:hover { background: var(--surface2); }
+
+  .status-dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    animation: pulse 2s ease-in-out infinite;
+  }
+  .status-dot.pass { background: var(--pass); box-shadow: 0 0 8px rgba(45,212,160,0.4); }
+  .status-dot.fail { background: var(--fail); box-shadow: 0 0 8px rgba(240,74,94,0.4); }
+  .status-dot.warn { background: var(--warn); box-shadow: 0 0 8px rgba(240,160,74,0.4); }
+  .status-dot.info { background: var(--info); box-shadow: 0 0 8px rgba(74,158,240,0.4); }
+  .status-dot.running { background: var(--text-dim); animation: blink 0.8s ease-in-out infinite; }
+
+  @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.75; } }
+
+  .test-name {
+    font-size: 13px; font-weight: 500;
+  }
+
+  .test-value {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11.5px; color: var(--text-dim);
+    word-break: break-all; padding-right: 12px;
+    line-height: 1.5;
+  }
+
+  .test-badge {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; font-weight: 600; text-transform: uppercase;
+    padding: 3px 8px; border-radius: 4px; text-align: center;
+    letter-spacing: 0.5px;
+  }
+  .test-badge.pass { background: var(--pass-bg); color: var(--pass); }
+  .test-badge.fail { background: var(--fail-bg); color: var(--fail); }
+  .test-badge.warn { background: var(--warn-bg); color: var(--warn); }
+  .test-badge.info { background: var(--info-bg); color: var(--info); }
+
+  .export-bar {
+    margin-top: 40px; display: flex; gap: 12px;
+    padding-top: 32px; border-top: 1px solid var(--border);
+  }
+
+  button {
+    font-family: 'Outfit', sans-serif;
+    padding: 10px 22px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--surface2); color: var(--text); cursor: pointer;
+    font-size: 13px; font-weight: 500; transition: all 0.15s;
+  }
+  button:hover { border-color: var(--accent); background: rgba(108,92,231,0.1); }
+
+  .copy-toast {
+    position: fixed; bottom: 24px; right: 24px;
+    background: var(--surface2); border: 1px solid var(--pass);
+    color: var(--pass); padding: 12px 20px; border-radius: 8px;
+    font-size: 13px; opacity: 0; transform: translateY(10px);
+    transition: all 0.3s; pointer-events: none; z-index: 100;
+  }
+  .copy-toast.show { opacity: 1; transform: translateY(0); }
+
+  @media (max-width: 768px) {
+    .test-row { grid-template-columns: 28px 1fr 72px; }
+    .test-value { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="noise"></div>
+<div class="container">
+  <header>
+    <h1>Bot Detection Validator</h1>
+    <div class="subtitle">Client-side fingerprint audit for CDP + pyautogui + Docker/Xvnc stacks &mdash; open this page inside your automated browser to validate stealth</div>
+  </header>
+
+  <div class="summary-bar" id="summary"></div>
+  <div id="results"></div>
+
+  <div class="export-bar">
+    <button onclick="exportJSON()">Export JSON</button>
+    <button onclick="copyText()">Copy as text</button>
+    <button onclick="location.reload()">Re-run all tests</button>
+  </div>
+</div>
+<div class="copy-toast" id="toast">Copied to clipboard</div>
+
+<script>
+const tests = [];
+
+function addTest(category, name, fn) {
+  tests.push({ category, name, fn, status: 'running', value: '...', badge: '' });
+}
+
+// ─── 1. CDP / DEVTOOLS ──────────────────────────────────────────
+addTest('CDP / DevTools Fingerprints', 'navigator.webdriver', () => {
+  const v = navigator.webdriver;
+  return v ? { status:'fail', value:String(v), badge:'DETECTED' }
+           : { status:'pass', value:'false', badge:'OK' };
+});
+
+addTest('CDP / DevTools Fingerprints', 'webdriver property descriptor', () => {
+  const desc = Object.getOwnPropertyDescriptor(navigator, 'webdriver') ||
+               Object.getOwnPropertyDescriptor(Navigator.prototype, 'webdriver');
+  if (!desc) return { status:'pass', value:'not present', badge:'OK' };
+  if (desc.get && desc.get.toString().includes('native code'))
+    return { status:'pass', value:'native getter', badge:'OK' };
+  if (desc.get)
+    return { status:'warn', value:'overridden getter (detectable via toString())', badge:'WARN' };
+  return { status:'pass', value: JSON.stringify(desc).slice(0,80), badge:'OK' };
+});
+
+addTest('CDP / DevTools Fingerprints', 'window.chrome object', () => {
+  if (!window.chrome) return { status:'fail', value:'undefined', badge:'MISSING' };
+  const has = ['app','csi','loadTimes','runtime'].filter(k => k in window.chrome);
+  if (has.length >= 3) return { status:'pass', value:has.join(', '), badge:'OK' };
+  return { status:'warn', value:'partial: ' + has.join(', '), badge:'WARN' };
+});
+
+addTest('CDP / DevTools Fingerprints', 'chrome.runtime.connect', () => {
+  try {
+    if (window.chrome && chrome.runtime && typeof chrome.runtime.connect === 'function')
+      return { status:'pass', value:'present', badge:'OK' };
+    if (window.chrome && chrome.runtime)
+      return { status:'warn', value:'runtime exists but connect missing', badge:'WARN' };
+    return { status:'fail', value:'chrome.runtime missing', badge:'DETECTED' };
+  } catch(e) { return { status:'warn', value:e.message, badge:'WARN' }; }
+});
+
+addTest('CDP / DevTools Fingerprints', '$cdc_ ChromeDriver variable', () => {
+  const keys = Object.keys(document).filter(k => k.match(/[$_]cdc[$_]/i));
+  if (keys.length) return { status:'fail', value:keys.join(', '), badge:'DETECTED' };
+  return { status:'pass', value:'not found', badge:'OK' };
+});
+
+addTest('CDP / DevTools Fingerprints', 'Runtime.enable console.log leak', () => {
+  return new Promise(resolve => {
+    let detected = false;
+    const e = new Error('test');
+    Object.defineProperty(e, 'stack', { get() { detected = true; return ''; }, configurable: true });
+    console.debug(e);
+    setTimeout(() => {
+      resolve(detected
+        ? { status:'fail', value:'getter triggered → Runtime.enable active', badge:'DETECTED' }
+        : { status:'pass', value:'getter not triggered', badge:'OK' });
+    }, 100);
+  });
+});
+
+addTest('CDP / DevTools Fingerprints', 'Debugging port probe (9222)', () => {
+  return new Promise(resolve => {
+    const t0 = performance.now();
+    const controller = new AbortController();
+    const timeout = setTimeout(() => { controller.abort(); }, 500);
+    fetch('http://localhost:9222/json/version', { signal: controller.signal, mode:'no-cors' })
+      .then(() => {
+        clearTimeout(timeout);
+        resolve({ status:'fail', value:`responded in ${(performance.now()-t0).toFixed(0)}ms`, badge:'OPEN' });
+      })
+      .catch(err => {
+        clearTimeout(timeout);
+        const dt = performance.now() - t0;
+        if (dt < 20) resolve({ status:'pass', value:`refused in ${dt.toFixed(0)}ms`, badge:'OK' });
+        else resolve({ status:'warn', value:`${err.name} in ${dt.toFixed(0)}ms (use random port)`, badge:'CHECK' });
+      });
+  });
+});
+
+// ─── 2. BROWSER ENVIRONMENT ────────────────────────────────────
+addTest('Browser Environment', 'User-Agent', () => {
+  const ua = navigator.userAgent;
+  const isChrome = /Chrome\/\d/.test(ua) && !/Chromium/.test(ua);
+  return { status: isChrome ? 'pass' : 'warn', value: ua.slice(0, 100), badge: isChrome ? 'CHROME' : 'CHROMIUM' };
+});
+
+addTest('Browser Environment', 'Sec-CH-UA brands (userAgentData)', () => {
+  if (!navigator.userAgentData) return { status:'warn', value:'userAgentData not available', badge:'N/A' };
+  const brands = navigator.userAgentData.brands.map(b => b.brand).join(', ');
+  const hasChrome = brands.includes('Google Chrome');
+  return { status: hasChrome ? 'pass' : 'fail', value: brands, badge: hasChrome ? 'OK' : 'NO CHROME BRAND' };
+});
+
+addTest('Browser Environment', 'navigator.platform vs UA', () => {
+  const p = navigator.platform;
+  const ua = navigator.userAgent;
+  const uaWin = /Windows/.test(ua);
+  const uaLinux = /Linux/.test(ua) && !/Android/.test(ua);
+  const uaMac = /Macintosh/.test(ua);
+  const platWin = /Win/.test(p);
+  const platLinux = /Linux/.test(p);
+  const platMac = /Mac/.test(p);
+  const match = (uaWin && platWin) || (uaLinux && platLinux) || (uaMac && platMac);
+  return { status: match ? 'pass' : 'fail', value: `platform="${p}" UA=${uaWin?'Win':uaLinux?'Linux':'Mac'}`, badge: match ? 'MATCH' : 'MISMATCH' };
+});
+
+addTest('Browser Environment', 'WebGL renderer', () => {
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+    if (!gl) return { status:'warn', value:'no WebGL context', badge:'N/A' };
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    if (!ext) return { status:'warn', value:'extension not available', badge:'N/A' };
+    const renderer = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
+    const vendor = gl.getParameter(ext.UNMASKED_VENDOR_WEBGL);
+    const bad = /swiftshader|llvmpipe|softpipe|mesa|software|virgl/i.test(renderer);
+    return { status: bad ? 'fail' : 'pass', value: `${vendor} | ${renderer}`, badge: bad ? 'SOFTWARE' : 'OK' };
+  } catch(e) { return { status:'warn', value:e.message, badge:'ERROR' }; }
+});
+
+addTest('Browser Environment', 'Canvas fingerprint consistency', () => {
+  function draw() {
+    const c = document.createElement('canvas'); c.width=280; c.height=30;
+    const ctx = c.getContext('2d');
+    ctx.textBaseline='top'; ctx.font='14px Arial';
+    ctx.fillStyle='#f60'; ctx.fillRect(125,1,62,20);
+    ctx.fillStyle='#069'; ctx.fillText('BotDetect,\ud83d\ude00',2,15);
+    ctx.fillStyle='rgba(102,204,0,0.7)'; ctx.fillText('BotDetect,\ud83d\ude00',4,17);
+    return c.toDataURL();
+  }
+  const h1 = draw(), h2 = draw();
+  const match = h1 === h2;
+  return { status: match ? 'pass' : 'fail', value: match ? `consistent (${h1.length} bytes)` : 'UNSTABLE — noise injection detected', badge: match ? 'OK' : 'NOISY' };
+});
+
+addTest('Browser Environment', 'AudioContext fingerprint', () => {
+  try {
+    const ctx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 44100, 44100);
+    const osc = ctx.createOscillator(); osc.type='triangle'; osc.frequency.setValueAtTime(10000, ctx.currentTime);
+    const comp = ctx.createDynamicsCompressor();
+    osc.connect(comp); comp.connect(ctx.destination); osc.start(0);
+    return ctx.startRendering().then(buf => {
+      const data = buf.getChannelData(0);
+      const sum = data.slice(4500,5000).reduce((a,b) => a+Math.abs(b), 0);
+      return { status: sum > 0 ? 'pass' : 'warn', value: `sum=${sum.toFixed(6)} (nonzero = working audio)`, badge: sum > 0 ? 'OK' : 'SILENT' };
+    });
+  } catch(e) { return { status:'warn', value:e.message, badge:'ERROR' }; }
+});
+
+addTest('Browser Environment', 'navigator.plugins', () => {
+  const n = navigator.plugins.length;
+  const names = Array.from(navigator.plugins).map(p => p.name).slice(0,5).join(', ');
+  if (n >= 3) return { status:'pass', value:`${n} plugins: ${names}`, badge:'OK' };
+  if (n > 0) return { status:'warn', value:`only ${n}: ${names}`, badge:'LOW' };
+  return { status:'fail', value:'0 plugins', badge:'EMPTY' };
+});
+
+addTest('Browser Environment', 'navigator.languages', () => {
+  const langs = navigator.languages ? navigator.languages.join(', ') : navigator.language;
+  const ok = langs && langs.length > 0 && !langs.includes('');
+  return { status: ok ? 'pass' : 'warn', value: langs, badge: ok ? 'OK' : 'CHECK' };
+});
+
+addTest('Browser Environment', 'Timezone consistency', () => {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const offset = new Date().getTimezoneOffset();
+  return { status:'info', value:`${tz} (UTC${offset<=0?'+':'−'}${Math.abs(offset/60)})`, badge:'VERIFY' };
+});
+
+addTest('Browser Environment', 'screen dimensions', () => {
+  const w = screen.width, h = screen.height, ah = screen.availHeight;
+  const gap = h - ah;
+  const suspicious = gap === 0;
+  return { status: suspicious ? 'warn' : 'pass',
+    value: `${w}×${h}, availHeight=${ah}, gap=${gap}px`,
+    badge: suspicious ? 'NO TASKBAR' : 'OK' };
+});
+
+addTest('Browser Environment', 'window outer vs inner', () => {
+  const oH = window.outerHeight, iH = window.innerHeight;
+  const oW = window.outerWidth, iW = window.innerWidth;
+  const hGap = oH - iH, wGap = oW - iW;
+  const suspicious = hGap < 30;
+  return { status: suspicious ? 'warn' : 'pass',
+    value: `outerH−innerH=${hGap}px, outerW−innerW=${wGap}px`,
+    badge: suspicious ? 'TOO SMALL' : 'OK' };
+});
+
+addTest('Browser Environment', 'devicePixelRatio', () => {
+  const dpr = window.devicePixelRatio;
+  return { status: dpr >= 1 ? 'pass' : 'warn', value: String(dpr), badge: dpr >= 1 ? 'OK' : 'CHECK' };
+});
+
+addTest('Browser Environment', 'screen.colorDepth', () => {
+  const cd = screen.colorDepth;
+  return { status: cd === 24 || cd === 32 ? 'pass' : 'warn', value: String(cd), badge: cd >= 24 ? 'OK' : 'LOW' };
+});
+
+addTest('Browser Environment', 'navigator.hardwareConcurrency', () => {
+  const v = navigator.hardwareConcurrency;
+  const suspicious = v > 16 || v < 2;
+  return { status: suspicious ? 'warn' : 'pass', value: String(v), badge: suspicious ? 'UNUSUAL' : 'OK' };
+});
+
+addTest('Browser Environment', 'navigator.deviceMemory', () => {
+  const v = navigator.deviceMemory;
+  if (v === undefined) return { status:'info', value:'not available', badge:'N/A' };
+  return { status: v >= 2 && v <= 8 ? 'pass' : 'warn', value: `${v} GB`, badge: v >= 2 ? 'OK' : 'LOW' };
+});
+
+addTest('Browser Environment', 'navigator.connection.rtt', () => {
+  if (!navigator.connection) return { status:'info', value:'not available', badge:'N/A' };
+  const rtt = navigator.connection.rtt;
+  return { status: rtt === 0 ? 'fail' : 'pass', value: `${rtt}ms`, badge: rtt === 0 ? 'ZERO RTT' : 'OK' };
+});
+
+// ─── 3. PERMISSIONS & MEDIA ────────────────────────────────────
+addTest('Permissions & Media', 'Notification.permission', () => {
+  const p = Notification.permission;
+  return { status: p === 'default' ? 'pass' : p === 'denied' ? 'warn' : 'pass',
+    value: p, badge: p === 'denied' ? 'AUTOMATION?' : 'OK' };
+});
+
+addTest('Permissions & Media', 'Permissions API notifications', () => {
+  return navigator.permissions.query({ name: 'notifications' }).then(r => {
+    const consistent = (Notification.permission === 'default' && r.state === 'prompt') ||
+                       (Notification.permission === 'granted' && r.state === 'granted') ||
+                       (Notification.permission === 'denied' && r.state === 'denied');
+    return { status: consistent ? 'pass' : 'fail',
+      value: `Notification.permission="${Notification.permission}" vs query="${r.state}"`,
+      badge: consistent ? 'MATCH' : 'MISMATCH' };
+  }).catch(e => ({ status:'warn', value:e.message, badge:'ERROR' }));
+});
+
+addTest('Permissions & Media', 'Media devices count', () => {
+  return navigator.mediaDevices.enumerateDevices().then(devices => {
+    const kinds = {};
+    devices.forEach(d => { kinds[d.kind] = (kinds[d.kind]||0)+1; });
+    const summary = Object.entries(kinds).map(([k,v]) => `${k}:${v}`).join(', ') || 'none';
+    return { status: devices.length > 0 ? 'pass' : 'fail',
+      value: `${devices.length} devices (${summary})`, badge: devices.length > 0 ? 'OK' : 'EMPTY' };
+  }).catch(e => ({ status:'warn', value:e.message, badge:'ERROR' }));
+});
+
+// ─── 4. FONTS ──────────────────────────────────────────────────
+addTest('Font Detection', 'Windows core fonts probe', () => {
+  const testFonts = ['Calibri','Segoe UI','Consolas','Cambria','Tahoma','Verdana','Arial','Georgia','Trebuchet MS','Comic Sans MS'];
+  const found = [];
+  const base = document.createElement('span');
+  base.style.cssText = 'position:absolute;left:-9999px;font-size:72px;';
+  base.textContent = 'mmmmmmmmmmlli';
+  document.body.appendChild(base);
+  const baseFonts = ['monospace','sans-serif','serif'];
+  const baseWidths = {};
+  baseFonts.forEach(bf => { base.style.fontFamily = bf; baseWidths[bf] = base.offsetWidth; });
+  testFonts.forEach(f => {
+    for (const bf of baseFonts) {
+      base.style.fontFamily = `"${f}",${bf}`;
+      if (base.offsetWidth !== baseWidths[bf]) { found.push(f); break; }
+    }
+  });
+  document.body.removeChild(base);
+  const pct = Math.round(found.length / testFonts.length * 100);
+  return { status: found.length >= 6 ? 'pass' : found.length >= 3 ? 'warn' : 'fail',
+    value: `${found.length}/${testFonts.length} found: ${found.join(', ')}`,
+    badge: `${pct}%` };
+});
+
+// ─── 5. BEHAVIORAL ────────────────────────────────────────────
+addTest('Behavioral Signals', 'Pointer & touch capabilities', () => {
+  const hasPointer = window.PointerEvent !== undefined;
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  const fine = matchMedia('(pointer: fine)').matches;
+  const hover = matchMedia('(hover: hover)').matches;
+  return { status: fine && hover ? 'pass' : 'warn',
+    value: `pointer=${fine?'fine':coarse?'coarse':'none'}, hover=${hover}`,
+    badge: fine ? 'OK' : 'CHECK' };
+});
+
+addTest('Behavioral Signals', 'performance.now() resolution', () => {
+  const samples = [];
+  for (let i = 0; i < 100; i++) {
+    const t0 = performance.now();
+    while (performance.now() === t0);
+    samples.push(performance.now() - t0);
+  }
+  const avg = samples.reduce((a,b)=>a+b,0)/samples.length;
+  const coarsened = avg > 0.09; // ≥100µs suggests coarsening
+  return { status: coarsened ? 'warn' : 'pass',
+    value: `avg tick=${(avg*1000).toFixed(1)}µs (${coarsened ? 'coarsened' : 'high-res'})`,
+    badge: coarsened ? 'COARSE' : 'OK' };
+});
+
+addTest('Behavioral Signals', 'Battery API', () => {
+  if (!navigator.getBattery) return { status:'info', value:'API not available', badge:'N/A' };
+  return navigator.getBattery().then(b => {
+    return { status: b.charging && b.level === 1 ? 'warn' : 'pass',
+      value: `level=${(b.level*100).toFixed(0)}%, charging=${b.charging}`,
+      badge: b.charging && b.level === 1 ? 'DESKTOP/VM?' : 'OK' };
+  });
+});
+
+// ─── 6. ADVANCED JS PROBES ────────────────────────────────────
+addTest('Advanced JS Probes', 'Error.stack automation markers', () => {
+  try { throw new Error('test'); } catch(e) {
+    const stack = e.stack || '';
+    const markers = ['puppeteer','playwright','selenium','webdriver','pptr','__pwInitScripts','sourceURL=pptr'];
+    const found = markers.filter(m => stack.toLowerCase().includes(m));
+    return { status: found.length ? 'fail' : 'pass',
+      value: found.length ? `found: ${found.join(', ')}` : 'clean',
+      badge: found.length ? 'DETECTED' : 'OK' };
+  }
+});
+
+addTest('Advanced JS Probes', 'Prototype leak check', () => {
+  const leaks = [];
+  // Check if common overrides are detectable
+  try {
+    const wpDesc = Object.getOwnPropertyDescriptor(navigator, 'webdriver');
+    if (wpDesc && wpDesc.get) {
+      const src = wpDesc.get.toString();
+      if (!src.includes('native code')) leaks.push('webdriver getter not native');
+    }
+  } catch(e) {}
+  try {
+    const gpSrc = WebGLRenderingContext.prototype.getParameter.toString();
+    if (!gpSrc.includes('native code')) leaks.push('WebGL.getParameter overridden');
+  } catch(e) {}
+  try {
+    const edSrc = MediaDevices.prototype.enumerateDevices.toString();
+    if (!edSrc.includes('native code')) leaks.push('enumerateDevices overridden');
+  } catch(e) {}
+  return { status: leaks.length ? 'warn' : 'pass',
+    value: leaks.length ? leaks.join('; ') : 'no detectable overrides',
+    badge: leaks.length ? 'LEAKY' : 'OK' };
+});
+
+addTest('Advanced JS Probes', 'iframe contentWindow consistency', () => {
+  return new Promise(resolve => {
+    const f = document.createElement('iframe');
+    f.style.cssText = 'position:absolute;left:-9999px;width:1px;height:1px;';
+    f.src = 'about:blank';
+    f.onload = () => {
+      try {
+        const iWd = f.contentWindow.navigator.webdriver;
+        const mWd = navigator.webdriver;
+        const match = iWd === mWd;
+        document.body.removeChild(f);
+        resolve({ status: match ? 'pass' : 'fail',
+          value: `main=${mWd}, iframe=${iWd}`,
+          badge: match ? 'MATCH' : 'MISMATCH' });
+      } catch(e) {
+        document.body.removeChild(f);
+        resolve({ status:'warn', value:e.message, badge:'ERROR' });
+      }
+    };
+    document.body.appendChild(f);
+  });
+});
+
+addTest('Advanced JS Probes', 'document.hidden / hasFocus', () => {
+  const hidden = document.hidden;
+  const focus = document.hasFocus();
+  return { status: !hidden && focus ? 'pass' : 'warn',
+    value: `hidden=${hidden}, hasFocus=${focus}`,
+    badge: !hidden && focus ? 'OK' : 'NO FOCUS' };
+});
+
+addTest('Advanced JS Probes', 'toString() on Function.prototype.bind', () => {
+  const native = Function.prototype.bind.toString();
+  return { status: native.includes('native code') ? 'pass' : 'fail',
+    value: native.slice(0,60), badge: native.includes('native code') ? 'OK' : 'PATCHED' };
+});
+
+// ─── RUN ALL ──────────────────────────────────────────────────
+const resultData = [];
+
+async function runAll() {
+  const container = document.getElementById('results');
+  const categories = [...new Set(tests.map(t => t.category))];
+  const catIndex = {};
+  let catNum = 0;
+  container.innerHTML = categories.map(cat => {
+    catNum++;
+    catIndex[cat] = catNum;
+    const catTests = tests.filter(t => t.category === cat);
+    return `
+      <div class="category">
+        <div class="category-header">
+          <span class="category-num">${String(catNum).padStart(2,'0')}</span>
+          <span class="category-title">${cat}</span>
+        </div>
+        <div class="tests-grid">
+          ${catTests.map((t, i) => {
+            const idx = tests.indexOf(t);
+            return `<div class="test-row" id="row-${idx}">
+              <span class="status-dot running" id="dot-${idx}"></span>
+              <span class="test-name">${t.name}</span>
+              <span class="test-value" id="val-${idx}">running...</span>
+              <span class="test-badge" id="badge-${idx}">...</span>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>`;
+  }).join('');
+
+  let pass = 0, fail = 0, warn = 0;
+
+  for (let i = 0; i < tests.length; i++) {
+    const t = tests[i];
+    try {
+      const result = await Promise.resolve(t.fn());
+      t.status = result.status; t.value = result.value; t.badge = result.badge;
+    } catch(e) {
+      t.status = 'warn'; t.value = e.message; t.badge = 'ERROR';
+    }
+    document.getElementById(`dot-${i}`).className = `status-dot ${t.status}`;
+    document.getElementById(`val-${i}`).textContent = t.value;
+    const badgeEl = document.getElementById(`badge-${i}`);
+    badgeEl.textContent = t.badge;
+    badgeEl.className = `test-badge ${t.status}`;
+
+    if (t.status === 'pass') pass++;
+    else if (t.status === 'fail') fail++;
+    else if (t.status === 'warn') warn++;
+
+    resultData.push({ category: t.category, test: t.name, status: t.status, value: t.value, badge: t.badge });
+  }
+
+  document.getElementById('summary').innerHTML = `
+    <div class="summary-chip pass"><span class="count">${pass}</span> passed</div>
+    <div class="summary-chip fail"><span class="count">${fail}</span> failed</div>
+    <div class="summary-chip warn"><span class="count">${warn}</span> warnings</div>
+  `;
+}
+
+function exportJSON() {
+  const blob = new Blob([JSON.stringify(resultData, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'bot-detection-results.json'; a.click();
+}
+
+function copyText() {
+  const lines = resultData.map(r => `[${r.status.toUpperCase()}] ${r.category} > ${r.test}: ${r.value} (${r.badge})`);
+  navigator.clipboard.writeText(lines.join('\n')).then(() => {
+    const toast = document.getElementById('toast');
+    toast.classList.add('show');
+    setTimeout(() => toast.classList.remove('show'), 2000);
+  });
+}
+
+runAll();
+</script>
+</body>
+</html>
